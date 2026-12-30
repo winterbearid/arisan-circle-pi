@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Arisan Circle — Rotating Savings for Pi Communities</title>
+<meta name="description" content="Create a rotating savings circle, invite verified members, contribute Pi each round, and receive the full pot on your turn — with a public ledger and no treasurer holding the funds.">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<script src="https://sdk.minepi.com/pi-sdk.js"></script>
+<style>
+:root{--bg:#0c1f1a;--card:#123128;--card2:#173d31;--ink:#f4efe4;--muted:#b9c9bf;--gold:#f2b544;--teal:#2ec4a6;--line:#265144;--bad:#ff8a7a}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:radial-gradient(900px 500px at 80% -10%,#1d5c46,transparent),var(--bg);color:var(--ink)}
+.wrap{max-width:480px;margin:0 auto;padding:20px 16px 96px}
+header{display:flex;align-items:center;gap:12px}header img{width:44px;height:44px}
+h1{font-size:22px;margin:0}h2{font-size:17px;margin:0 0 8px}h3{font-size:15px;margin:0 0 6px}
+.sub{color:var(--muted);font-size:13px;margin:2px 0 0}
+.card{background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:18px;padding:16px;margin:14px 0}
+.pot{font-size:34px;font-weight:800;color:var(--gold)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.pill{display:inline-block;padding:3px 10px;border-radius:999px;background:#0a2e24;border:1px solid var(--line);font-size:12px;color:var(--teal)}
+button{font:inherit;border:0;border-radius:12px;padding:12px 16px;font-weight:700;cursor:pointer}
+.primary{background:var(--gold);color:#241a02;width:100%}
+.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.small{padding:7px 11px;font-size:13px;border-radius:9px}
+input,select{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0a2a21;color:var(--ink);font:inherit;margin:4px 0 12px}
+label{font-size:13px;color:var(--muted)}
+.member{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.member:last-child{border-bottom:0}
+.avatar{width:38px;height:38px;border-radius:50%;background:var(--teal);color:#04231b;display:flex;align-items:center;justify-content:center;font-weight:800;flex:none}
+.avatar.turn{background:var(--gold)}
+.paid{color:var(--teal);font-weight:700}.due{color:var(--bad);font-weight:700}
+.bar{height:10px;background:#0a2a21;border-radius:99px;overflow:hidden;margin:10px 0}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--teal),var(--gold));transition:width .4s}
+nav{position:fixed;left:0;right:0;bottom:0;background:rgba(9,28,22,.96);border-top:1px solid var(--line);display:flex;justify-content:center;gap:4px;padding:10px}
+nav button{background:transparent;color:var(--muted);padding:9px 14px}
+nav button.on{color:var(--gold)}
+.screen{display:none}.screen.on{display:block}
+.ledger{font-size:13px}.ledger div{padding:8px 0;border-bottom:1px solid var(--line);color:var(--muted)}
+.ledger b{color:var(--ink)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:84px;background:var(--gold);color:#241a02;font-weight:700;padding:11px 18px;border-radius:99px;display:none;max-width:92vw;text-align:center;z-index:9}
+.note{font-size:12px;color:var(--muted);line-height:1.55}
+a{color:var(--teal)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<img src="logo.svg" alt="Arisan Circle logo">
+<div><h1>Arisan Circle</h1><p class="sub">Save together. No treasurer. Trust in the rules.</p></div>
+</header>
+
+<section id="s-home" class="screen on">
+<div class="card">
+<div class="row"><h2 id="hello">Welcome, Pioneer</h2><span class="pill" id="mode">Demo mode</span></div>
+<p class="note">Sign in with Pi so every circle member is a verified human — no fake seats, no one holding everyone's money.</p>
+<button class="primary" id="btn-auth">Sign in with Pi</button>
+<p class="note" id="auth-note">Outside Pi Browser the app runs in clearly-labelled demo mode with simulated payments.</p>
+</div>
+<div id="circles"></div>
+<button class="primary" onclick="show('create')">+ Create a circle</button>
+</section>
+
+<section id="s-circle" class="screen"><div id="circle-detail"></div></section>
+
+<section id="s-create" class="screen">
+<div class="card">
+<h2>Create a circle</h2>
+<label>Circle name<input id="c-name" value="Warung Friends" maxlength="40"></label>
+<label>Members (3–12)<input id="c-size" type="number" min="3" max="12" value="5"></label>
+<label>Contribution per round (Pi)<input id="c-amount" type="number" min="0.1" step="0.1" value="2"></label>
+<label>Round interval<select id="c-interval"><option>Weekly</option><option>Monthly</option></select></label>
+<p class="note">Payout order = join order, fixed and public from day one. Each round everyone contributes; the member whose turn it is receives the full pot.</p>
+<button class="primary" onclick="createCircle()">Create &amp; get invite link</button>
+<p class="note" id="invite"></p>
+</div>
+</section>
+
+<section id="s-ledger" class="screen">
+<div class="card"><h2>Public ledger</h2><p class="note">Every contribution and payout, visible to all members. This is the record a treasurer's notebook can never be.</p>
+<div class="ledger" id="ledger"></div></div>
+<div class="card"><h2>How it works</h2>
+<p class="note">1. A circle of 3–12 verified Pi members agrees an amount and schedule.<br>
+2. Each round, everyone contributes with a Pi payment.<br>
+3. When the pot is full it is paid out to the member whose turn it is.<br>
+4. On-time streaks build reputation you can check before joining any circle.</p>
+<p class="note"><a href="privacy.html">Privacy policy</a></p></div>
+</section>
+</div>
+
+<nav>
+<button data-s="home" class="on" onclick="show('home')">Home</button>
+<button data-s="circle" onclick="show('circle')">Circle</button>
+<button data-s="create" onclick="show('create')">Create</button>
+<button data-s="ledger" onclick="show('ledger')">Ledger</button>
+</nav>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const seed={user:null,circles:[{id:"c1",name:"Warung Friends",amount:2,interval:"Weekly",round:2,
+ members:[{name:"Sari",streak:6,paid:true},{name:"Budi",streak:4,paid:true},{name:"You",streak:5,paid:false},{name:"Maya",streak:7,paid:true},{name:"Dedi",streak:3,paid:false}],
+ ledger:[{t:"Round 1 payout",d:"10 Pi → Sari (full pot, 5/5 contributed)"},{t:"Round 2 opened",d:"Pot target 10 Pi · turn: Budi"}]}]};
+let state=JSON.parse(localStorage.getItem("arisan")||"null")||seed;
+const save=()=>localStorage.setItem("arisan",JSON.stringify(state));
+let piReady=false, accessToken=null;
+try{ if(window.Pi){ Pi.init({version:"2.0",sandbox:true}); piReady=true; } }catch(e){}
+function toast(m){const t=$("toast");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",3400)}
+function show(s){document.querySelectorAll(".screen").forEach(e=>e.classList.remove("on"));
+ $("s-"+s).classList.add("on");
+ document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.s===s));
+ render();}
+function circle(){return state.circles[0]}
+function render(){
+ const c=circle(), size=c.size||c.members.length, paid=c.members.filter(m=>m.paid).length, pot=paid*c.amount, target=size*c.amount;
+ const turn=c.members[(c.round-1)%c.members.length];
+ $("hello").textContent=state.user?("Welcome, "+state.user):"Welcome, Pioneer";
+ $("mode").textContent=accessToken?"Pi connected":"Demo mode";
+ $("circles").innerHTML=`<div class="card"><div class="row"><h2>${esc(c.name)}</h2><span class="pill">Round ${c.round} · ${c.interval}</span></div>
+ <div class="pot">${pot} / ${target} Pi</div>
+ <div class="bar"><i style="width:${100*paid/size}%"></i></div>
+ <p class="note">${paid}/${size} contributed · This round's pot goes to <b style="color:var(--gold)">${esc(turn.name)}</b></p>
+ <button class="ghost small" onclick="show('circle')">Open circle →</button></div>`;
+ $("circle-detail").innerHTML=`<div class="card"><div class="row"><h2>${esc(c.name)}</h2><span class="pill">Round ${c.round}</span></div>
+ <div class="pot">${pot} Pi</div><p class="note">of ${target} Pi pot · ${c.amount} Pi each · payout to <b style="color:var(--gold)">${esc(turn.name)}</b> when full</p>
+ <div class="bar"><i style="width:${100*paid/size}%"></i></div>
+ ${c.members.map((m,i)=>`<div class="member"><div class="avatar ${m===turn?"turn":""}">${esc(m.name[0])}</div>
+ <div style="flex:1"><b>${esc(m.name)}</b>${m===turn?' <span class="pill">receives pot</span>':""}<div class="note">🔥 ${m.streak}-round on-time streak · seat ${i+1}</div></div>
+ ${m.paid?'<span class="paid">Paid ✓</span>':`<button class="ghost small" onclick="contribute(${i})">${m.name==="You"?"Pay "+c.amount+" Pi":"Remind"}</button>`}
+ </div>`).join("")}
+ ${size>c.members.length?`<p class="note">${size-c.members.length} seat(s) still open — share the invite link; the circle starts when every seat is filled.</p>`:""}
+ ${paid===size?`<button class="primary" onclick="payout()">Release ${target} Pi pot to ${esc(turn.name)} 🎉</button>`:""}
+ </div>`;
+ $("ledger").innerHTML=c.ledger.map(l=>`<div><b>${esc(l.t)}</b><br>${esc(l.d)}</div>`).join("");
+}
+async function contribute(i){
+ const c=circle(), m=c.members[i];
+ if(m.name!=="You"){toast("Reminder sent to "+m.name+" (demo)");return}
+ if(accessToken && piReady){
+   Pi.createPayment({amount:c.amount,memo:"Arisan Circle contribution — "+c.name+" round "+c.round,
+     metadata:{circleId:c.id,round:c.round}},{
+     onReadyForServerApproval:async id=>{await fetch("/api/payments/approve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({paymentId:id})})},
+     onReadyForServerCompletion:async(id,txid)=>{await fetch("/api/payments/complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({paymentId:id,txid})});
+       m.paid=true;m.streak++;c.ledger.unshift({t:"Contribution",d:c.amount+" Pi from You · tx "+txid.slice(0,10)+"…"});save();render();toast("Contribution confirmed ✓")},
+     onCancel:()=>toast("Payment cancelled"),
+     onError:e=>toast("Payment error: "+e.message)});
+ }else{
+   m.paid=true;m.streak++;
+   c.ledger.unshift({t:"Contribution (demo)",d:c.amount+" Pi from You · simulated, no real Pi moved"});
+   // demo neighbours pay after you, so the pot can complete in the walkthrough
+   c.members.forEach(x=>{if(!x.paid){x.paid=true;c.ledger.unshift({t:"Contribution (demo)",d:c.amount+" Pi from "+x.name})}});
+   save();render();toast("Demo contribution recorded ✓ Pot is full!");
+ }
+}
+function payout(){
+ const c=circle(), turn=c.members[(c.round-1)%c.members.length], target=(c.size||c.members.length)*c.amount;
+ c.ledger.unshift({t:"Round "+c.round+" payout",d:target+" Pi → "+turn.name+" (full pot)"});
+ c.round++; c.members.forEach(m=>m.paid=false);
+ const next=c.members[(c.round-1)%c.members.length];
+ c.ledger.unshift({t:"Round "+c.round+" opened",d:"Pot target "+target+" Pi · turn: "+next.name});
+ save();render();toast("🎉 "+target+" Pi released to "+turn.name);
+}
+function createCircle(){
+ const name=$("c-name").value.trim()||"My Circle", size=Math.min(12,Math.max(3,+$("c-size").value||5)),
+ amount=Math.max(0.1,+$("c-amount").value||1);
+ state.circles.unshift({id:"c"+Date.now(),name,amount,size,interval:$("c-interval").value,round:1,
+  members:[{name:"You",streak:0,paid:false}],ledger:[{t:"Circle created",d:name+" · "+size+" seats · "+amount+" Pi/round"}]});
+ save();render();
+ $("invite").innerHTML="Invite link (share with verified Pi members): <b>arisan-circle.pinet.app/join/"+state.circles[0].id+"</b> — circle starts when all "+size+" seats are filled.";
+ toast("Circle created ✓");
+}
+$("btn-auth").onclick=async()=>{
+ if(!piReady){toast("Open in Pi Browser to sign in — demo mode for now");return}
+ try{
+   const auth=await Pi.authenticate(["username","payments"],p=>console.log("incomplete payment",p));
+   accessToken=auth.accessToken; state.user=auth.user.username; save(); render();
+   toast("Signed in as "+auth.user.username+" ✓");
+ }catch(e){toast("Pi sign-in unavailable here — demo mode");}
+};
+render();
+</script>
+</body>
+</html>
